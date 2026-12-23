@@ -1,0 +1,72 @@
+name: Intervia - IPA iOS
+on:
+  workflow_dispatch:
+    inputs:
+      api_base_url:
+        description: "URL HTTPS du backend (ex. https://192.168.1.20:8443)"
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 35
+    env:
+      API_BASE_URL: ${{ inputs.api_base_url }}
+      API_CA_BASE64: ${{ vars.INTERVIA_CA_BASE64 }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Valider la configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          from urllib.parse import urlsplit
+          u = urlsplit(os.environ["API_BASE_URL"])
+          assert u.scheme == "https" and u.hostname and not u.username and not u.password
+          assert u.path in ("", "/") and not u.query and not u.fragment
+          assert not any(c.isspace() for c in os.environ["API_BASE_URL"])
+          assert os.path.isfile("ios/Runner/AppDelegate.swift")
+          PY
+          if [[ -n "$API_CA_BASE64" ]]; then
+            printf '%s' "$API_CA_BASE64" | base64 -D > "$RUNNER_TEMP/intervia-ca.der"
+            openssl x509 -inform DER -in "$RUNNER_TEMP/intervia-ca.der" -noout
+          fi
+      - name: Installer Flutter 3.47.7
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch 3.47.7 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Dépendances et tests
+        run: |
+          flutter --version
+          xcodebuild -version
+          flutter pub get
+          flutter analyze --no-fatal-infos
+          flutter test
+      - name: Compiler sans signature
+        run: |
+          flutter build ios --release --no-codesign \
+            --dart-define="API_BASE_URL=$API_BASE_URL" \
+            --dart-define="API_CA_BASE64=$API_CA_BASE64"
+      - name: Créer IPA pour Sideloadly
+        shell: bash
+        run: |
+          set -euo pipefail
+          app=build/ios/iphoneos/Runner.app
+          test -f "$app/Info.plist"
+          test -f "$app/Runner"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          ditto "$app" "$RUNNER_TEMP/ipa/Payload/Runner.app"
+          cd "$RUNNER_TEMP/ipa"
+          zip -qry Intervia.ipa Payload
+          unzip -tq Intervia.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Intervia-iOS
+          path: ${{ runner.temp }}/ipa/Intervia.ipa
+          if-no-files-found: error
+          retention-days: 7
