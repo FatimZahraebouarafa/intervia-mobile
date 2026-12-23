@@ -62,7 +62,23 @@ class ApiClient {
     if (ca.isNotEmpty) {
       try {
         context = SecurityContext(withTrustedRoots: false);
-        context.setTrustedCertificatesBytes(base64Decode(ca));
+        final der = base64Decode(ca.trim());
+
+        try {
+          context.setTrustedCertificatesBytes(der);
+        } catch (_) {
+          final lines = RegExp(r'.{1,64}')
+              .allMatches(base64Encode(der))
+              .map((m) => m.group(0)!)
+              .join('\n');
+
+          final pem = '-----BEGIN CERTIFICATE-----\n'
+              '$lines\n'
+              '-----END CERTIFICATE-----\n';
+
+          context = SecurityContext(withTrustedRoots: false);
+          context.setTrustedCertificatesBytes(utf8.encode(pem));
+        }
       } catch (_) {
         throw const ApiException('Certificat API local invalide.');
       }
