@@ -3,9 +3,15 @@ on:
   workflow_dispatch:
     inputs:
       api_base_url:
-        description: "URL HTTPS du backend (ex. https://192.168.1.20:8443)"
+        description: "URL HTTPS du backend"
+        default: "https://prod-vm.taile7959a.ts.net"
         required: true
         type: string
+      use_local_ca:
+        description: "Utiliser le certificat local Caddy"
+        required: false
+        default: false
+        type: boolean
 permissions:
   contents: read
 jobs:
@@ -14,7 +20,7 @@ jobs:
     timeout-minutes: 35
     env:
       API_BASE_URL: ${{ inputs.api_base_url }}
-      API_CA_BASE64: ${{ vars.INTERVIA_CA_BASE64 }}
+      API_CA_BASE64: ${{ inputs.use_local_ca && vars.INTERVIA_CA_BASE64 || '' }}
     steps:
       - uses: actions/checkout@v4
       - name: Valider la configuration
